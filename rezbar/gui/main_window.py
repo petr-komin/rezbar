@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDockWid
 from shapely.geometry import Point as SPoint
 from shapely.ops import unary_union
 
-from ..cam.gcode import generate_gcode
+from ..cam.gcode import project_zero, generate_gcode
 from ..cam.machine import load_config
 from ..cam.toolpath import toolpath_polylines
 from ..geometry.gear import GearDims
@@ -159,11 +159,35 @@ class MainWindow(QMainWindow):
         self.a_asm = self._act(tb, "Sestava", self._toggle_assembly, checkable=True,
                                tip="Zobrazit soukolí v záběru (jinak rozložení pro frézování)")
         self.a_tp = self._act(tb, "Dráhy", self._toggle_toolpaths, checkable=True, tip="Zobrazit dráhy nástroje")
+        self.a_machine = self._act(tb, "Stroj", lambda _on: self._refresh_view(), checkable=True,
+                                   tip="Pracovní rozsah stroje a nula stroje (G53)")
+        self.a_dims = self._act(tb, "Kóty", lambda _on: self._refresh_view(), checkable=True,
+                                tip="Rozměry obálky dílů / drah (min, max, délka)")
+        self.a_machine.setChecked(True)
+        self.a_dims.setChecked(True)
         tb.addSeparator()
         self._act(tb, "STEP", lambda: self.export("step"))
         self._act(tb, "STL", lambda: self.export("stl"))
         self._act(tb, "DXF", lambda: self.export("dxf"))
         self._act(tb, "Generovat G-code", self.generate_gcode, "Ctrl+G")
+        tb.addSeparator()
+        self._act(tb, "Spoje a kruhy", self.open_joints,
+                  tip="Samostatné programy: prstový spoj (zubok), válec, díra – s vlastní nulou na obrobku")
+
+    def open_joints(self):
+        from .joints_dialog import JointsDialog
+
+        dlg = getattr(self, "_joints", None)
+        try:
+            if dlg is not None and dlg.isVisible():
+                dlg.raise_()
+                dlg.activateWindow()
+                return
+        except RuntimeError:  # okno už Qt smazal
+            pass
+        self._joints = JointsDialog(self.cfg, self)
+        self._joints.setAttribute(Qt.WA_DeleteOnClose)
+        self._joints.show()
 
     # -------------------------------------------------------------- model ↔ GUI
     def execute(self, cmd):
@@ -237,7 +261,10 @@ class MainWindow(QMainWindow):
             tool_d = 3.0
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.viewer.update_scene(self.stack.project, self.selected, tp_lines, self.assembly, tool_d)
+            self.viewer.update_scene(self.stack.project, self.selected, tp_lines, self.assembly, tool_d,
+                                     machine=self.cfg.machine, show_machine=self.a_machine.isChecked(),
+                                     show_dims=self.a_dims.isChecked(),
+                                     zero=project_zero(self.stack.project, self.cfg))
         except Exception as e:  # noqa: BLE001
             self.statusBar().showMessage(f"Náhled selhal: {e}", 8000)
         finally:
@@ -365,8 +392,8 @@ class MainWindow(QMainWindow):
         ext = ", ".join(f"{a} {lo:g}…{hi:g}" for a, (lo, hi) in rep.extents.items())
         msg = (f"Uloženo: {fn}\n{len(text.splitlines())} řádků, max. posuv {rep.max_feed:g} mm/min\n"
                f"Rozsah drah: {ext}\n{rep.rs274}")
-        if tp.warnings:
-            msg += "\n\nVarování:\n" + "\n".join(tp.warnings)
+        if tp.warnings or rep.warnings:
+            msg += "\n\nVarování:\n" + "\n".join(tp.warnings + rep.warnings)
         QMessageBox.information(self, "G-code vygenerován", msg)
 
     # -------------------------------------------------------------- AI

@@ -31,6 +31,10 @@ class CamSettings:
     tab_width: float = 4.0
     tab_height: float = 1.5
     finish_feed_factor: float = 0.8
+    # nula obrobku G54 – viz rezbar/cam/zero.py
+    zero_xy: str = "LF"  # LF = levý přední roh, CC = střed, …
+    zero_z: str = "top"  # top = horní plocha, bottom = spodní plocha
+    zero_touch: bool = False  # nula dotykem boku frézy na hranu (osa o poloměr frézy vedle)
 
 
 @dataclass

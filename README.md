@@ -51,7 +51,13 @@ Testy:
 | Vpravo nahoře | Inspektor parametrů vybraného prvku; bez výběru polotovar a nastavení obrábění. Sekce „Pokročilé“ má tlačítko „Vrátit výchozí“ |
 | Vpravo dole | Chat s AI; vybraný prvek se posílá jako kontext („zvětši tohle kolo o 4 zuby“) |
 | Dole | Kontrola vyrobitelnosti (klik na řádek vybere prvek) |
-| Lišta | nový / otevřít / uložit, zpět / znovu, přidání prvků, pohledy (shora, zepředu, izometrie), **Sestava** (soukolí v záběru), **Dráhy** (dráhy nástroje), export STEP / STL / DXF, **Generovat G-code** |
+| Lišta | nový / otevřít / uložit, zpět / znovu, přidání prvků, pohledy (shora, zepředu, izometrie), **Sestava** (soukolí v záběru), **Dráhy** (dráhy nástroje), **Stroj** (rozsah stroje a jeho nula), **Kóty**, export STEP / STL / DXF, **Generovat G-code** |
+
+V náhledu je podobně jako v LinuxCNC AXIS:
+
+- **nula obrobku G54** – osový kříž X (červená), Y (zelená), Z (modrá) tam, kde je zvolená nula (viz níže);
+- **pracovní rozsah stroje** (šedomodrý kvádr) a při zadaném `work_offset` i **nula stroje (G53)**;
+- **kóty obálky** (žlutě) – min, max (v souřadnicích G54) a délka v X, Y, Z. Se zapnutými drahami jde o obálku programu (X/Y z řezů, Z včetně přejezdové výšky), jinak obálku polotovaru a dílů.
 
 ### Soukolí
 
@@ -89,6 +95,9 @@ rezbar/
 - Geometrie se z modelu staví deterministicky. Hrany zůstávají přesné oblouky:
   obrysy (evolventy, ekvidistanty) se prokládají úsečkami a oblouky v toleranci
   0,003–0,005 mm.
+- 3D náhled ukazuje kola **tak, jak je fréza skutečně vyrobí**: ostré vnitřní rohy
+  v patě zubu nahradí zaoblení o poloměru frézy (uzavření obrysu kruhem frézy).
+  Dráhy, DXF a STEP vycházejí z návrhu; dráha středu frézy je pro oba tvary stejná.
 - Nástroje AI běží ve vlákně agenta, ale samotný příkaz se provede v hlavním
   vlákně Qt.
 
@@ -111,9 +120,19 @@ Kružnice a oblouky jsou vždy G2/G3 (I, J inkrementálně), nikdy řetěz úse�
 **Hlavička programu:** `G21 G90 G17 G94 G40 G49 G54 G91.1`, `G64 P0.02`, `M3`,
 prodleva `G4 P5` a teprve potom řez. Na konci `M5 M2`.
 
-**Nula obrobku (G54):** levý přední roh polotovaru, Z0 = horní plocha. Řeže se
-0,3 mm pod spodní plochu polotovaru (nastavitelný prořez), takže je potřeba
-obětní podložka.
+**Nula obrobku (G54)** se nastavuje ručně na stroji. V inspektoru (bez výběru
+prvku) se v sekci „Nula obrobku“ volí, kde na polotovaru bude:
+
+- mřížka 3×3 (pohled shora, přední hrana dole): rohy, středy hran, střed;
+- Z0 = horní plocha, nebo spodní plocha (stůl / obětní deska);
+- „Nulu hledám dotykem boku frézy na hranu“: osa frézy pak stojí o poloměr frézy
+  vedle hrany a program to započítá. Bez zaškrtnutí je nula přímo na hraně
+  (dotykový hrot, hledač hran).
+
+Dráhy se počítají v souřadnicích návrhu, G-code se posune k vybrané nule.
+Náhled ukazuje osový kříž G54 na tomto místě a kóty počítá od něj. Výchozí je
+levý přední roh a horní plocha. Řeže se 0,3 mm pod spodní plochu polotovaru
+(nastavitelný prořez), takže je potřeba obětní podložka.
 
 ### Limity stroje
 
@@ -137,7 +156,12 @@ obětní podložka.
 
 Výchozí hodnoty jsou v `rezbar/cam/machine.py`:
 
-- rozsah X 800 / Y 400 / Z 120 mm, poloha nuly G54 ve strojních souřadnicích;
+- rozsah X 800 / Y 400 / Z 120 mm;
+- `work_offset` – poloha G54 ve strojních souřadnicích. Výchozí `null` = neznámá
+  (nula se nastavuje ručně podle upnutí): kontroluje se jen, že se program celým
+  rozměrem vejde do zdvihu os, a náhled přiloží rozsah stroje k levému přednímu
+  rohu polotovaru. Když ji zadáte (`{"X": 120, "Y": 50, "Z": -35}`), kontroluje
+  se poloha drah vůči strojním souřadnicím a náhled ukáže i nulu stroje G53;
 - bezpečná výška 10 mm, prodleva vřetena 5 s;
 - nástroje T1 válcová 3 mm (břit 15 mm), T2 válcová 6 mm, T3 kulová 3 mm, T4 V 60°.
 
@@ -145,7 +169,7 @@ Přepsat je jde souborem `~/.config/rezbar/machine.json`, který má stejnou
 strukturu jako `MachineConfig.to_dict()`. Osy jsou v profilu seznam, takže
 post-processor nemá natvrdo zadrátované 3 osy.
 
-**Doplnit podle stroje:** přesné rozsahy os, polohu G54 a skutečnou délku břitu
+**Doplnit podle stroje:** přesné rozsahy os a skutečnou délku břitu
 frézy. Validátor hlídá, aby hloubka řezu nepřesáhla délku břitu.
 
 ### Kontrola G-code
@@ -154,7 +178,7 @@ Po vygenerování se program zkontroluje:
 
 - žádné G0, žádný posuv nad limitem;
 - konzistence oblouků (stejný poloměr na začátku i na konci);
-- dráhy nevyjedou mimo rozsah os.
+- dráhy nevyjedou mimo rozsah os (nebo se aspoň vejdou do zdvihu, když poloha G54 na stroji není zadaná).
 
 Pokud je nainstalovaný interpret LinuxCNC `rs274`, spustí se navíc.
 
@@ -163,6 +187,27 @@ Pokud je nainstalovaný interpret LinuxCNC `rs274`, spustí se navíc.
 Kvalita hran hodně závisí na vůli ve šroubech a převodech. Zkontrolujte a
 nastavte `BACKLASH` (případně kompenzační tabulku) v INI konfiguraci LinuxCNC
 pro každou osu.
+
+## Spoje a kruhy (převzato ze zubok-online)
+
+Tlačítko **Spoje a kruhy** otevře okno se samostatnými programy, které nesouvisí
+s polotovarem projektu:
+
+| Záložka | Co vznikne |
+|---|---|
+| Prstový spoj | box joint – dva programy `název_a.ngc` a `název_b.ngc` (prkno B posunuté o jeden zub). Prkno stojí čelem nahoru, X podél šířky, Y přes tloušťku, Z0 = čelo. Drvení: kladné = těsnější spoj. Umí načíst `.yml` ze zubok-online |
+| Válec | kruhová drážka kolem válce, oběh G2 |
+| Díra | kruhová drážka uvnitř, vnější stěna je hotová díra, špunt je odpad, oběh G3 |
+
+Dráhy jsou bod po bodu stejné jako v zubok-online (hlídá to test
+`tests/test_joints.py` proti výstupu původní JS verze). G-code ale vypisuje
+post-processor rezbaru: bez G0, posuv nejvýš 1000 mm/min, prodleva po M3.
+
+Nula se volí stejnou mřížkou jako v projektu. Prstový spoj má výchozí nulu jako
+zubok: levý přední roh dotykem frézy. Válec a díra mají výchozí nulu ve středu.
+Při nule v rohu nebo na hraně se zadá vzdálenost středu od těch hran, a když se
+nula hledá dotykem frézy, program přičte poloměr frézy. Parametry se pamatují
+v `~/.config/rezbar/joints.json`.
 
 ## Validátor
 
@@ -204,3 +249,7 @@ Konkrétní hardwarové nároky se doplní s implementací.
 
 Ornamenty a reliéfy budou vznikat jako 2D/heightmap data nezávislá na tvaru
 polotovaru, aby je šlo později obtočit kolem válce (4. osa).
+
+## Licence
+
+GNU General Public License v3.0 nebo novější – viz soubor [LICENSE](LICENSE).

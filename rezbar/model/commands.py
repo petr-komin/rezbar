@@ -150,6 +150,12 @@ class SetCam(Command):
         unknown = set(self.values) - {f.name for f in fields(CamSettings)}
         if unknown:
             raise CommandError(f"Neznámé nastavení CAM: {', '.join(unknown)}")
+        from ..cam.zero import WorkZero
+
+        try:
+            WorkZero(project.cam.zero_xy, project.cam.zero_z, project.cam.zero_touch)
+        except ValueError as e:
+            raise CommandError(str(e)) from e
 
 
 @dataclass

@@ -1,13 +1,14 @@
 """Kontrola vyrobitelnosti na 3osé fréze s danými nástroji."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from shapely.geometry import box
 
 from ..cam.machine import MachineConfig, load_config
 from ..geometry.gear import GearDims
-from ..geometry.shapes import feature_geometry, stock_polygon
+from ..geometry.shapes import feature_geometry, gear_fillet_top, stock_polygon
 
 
 @dataclass
@@ -82,6 +83,8 @@ def validate(project, cfg: MachineConfig | None = None) -> list[Issue]:
                                    f"Zvětšete modul (prakticky modul ≥ {D:g} pro Ø{D:g} mm) nebo použijte menší frézu.")
             elif gap < D * 1.1:
                 add("warning", f.id, f"Mezera u paty {gap:.2f} mm je jen o málo větší než fréza Ø{D:g}.")
+            if gap >= D:
+                _check_fillet(add, project, f, d, D / 2)
             if d.tip_land() < 0.3:
                 add("warning", f.id, "Hlava zubu je téměř špičatá.")
             if p["bore"] > 0 and p["bore"] / 2 > d.root_radius - 2 * float(p["module"]):
@@ -156,3 +159,35 @@ def validate(project, cfg: MachineConfig | None = None) -> list[Issue]:
 
 def has_errors(issues: list[Issue]) -> bool:
     return any(i.level == "error" for i in issues)
+
+
+def active_start_radius(d: GearDims, mate: GearDims | None) -> float:
+    """Poloměr, kde na boku zubu začíná záběr (s partnerem, bez něj s hřebenem)."""
+    a = d.alpha
+    if mate is None:
+        s = d.pitch_radius * math.sin(a) - d.addendum_coef * d.module / math.sin(a)
+    else:
+        cd = d.pitch_radius + mate.pitch_radius
+        s = cd * math.sin(a) - math.sqrt(max(0.0, mate.tip_radius ** 2 - mate.base_radius ** 2))
+    return math.hypot(d.base_radius, max(0.0, s))
+
+
+def _check_fillet(add, project, f, d: GearDims, tool_r: float) -> None:
+    """Kulatá fréza nechá v patě zubu zaoblení R = poloměr frézy. Nesmí sahat do činné části boku."""
+    p = f.params
+    top = gear_fillet_top(d.module, d.teeth, d.pressure_angle_deg, tool_r)
+    if top <= 0:
+        return
+    mates = []
+    if p.get("mesh_with") and (m := project.find(p["mesh_with"])) is not None:
+        mates.append(m)
+    mates += [g for g in project.features if g.type == "gear" and g.params.get("mesh_with") == f.id]
+    dims = [GearDims(float(m.params["module"]), int(m.params["teeth"]), float(m.params["pressure_angle"]))
+            for m in mates] or [None]
+    for md, m in zip(dims, mates or [None]):
+        rs = active_start_radius(d, md)
+        if top > rs + 0.01:
+            who = f"s kolem {m.id}" if m is not None else "s hřebenem (kolo nemá partnera)"
+            add("warning", f.id, f"Fréza Ø{2 * tool_r:g} nechá v patě zubu zaoblení R{tool_r:g} až do průměru "
+                                 f"{2 * top:.2f} mm, ale záběr {who} začíná už na průměru {2 * rs:.2f} mm – "
+                                 "zuby se o zaoblení budou zadírat. Použijte menší frézu nebo větší modul.")

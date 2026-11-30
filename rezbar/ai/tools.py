@@ -146,11 +146,19 @@ TOOLS: list[dict[str, Any]] = [
          schema={"type": "object", "properties": {"width": _num, "height": _num, "thickness": _num,
                                                   "material": {"type": "string", "enum": ["soft", "plywood", "hard"]}}}),
     dict(name="set_cam", fn=set_cam,
-         description="Nastavení obrábění: tool (T1..), allowance, spring_pass, tabs, tab_count, tab_width, tab_height, overcut.",
+         description="Nastavení obrábění: tool (T1..), allowance, spring_pass, tabs, tab_count, tab_width, tab_height, "
+                     "overcut. Nula obrobku G54 (obsluha ji nastavuje ručně na stroji): zero_xy = bod na polotovaru "
+                     "LF/CF/RF (přední hrana: levý roh/střed/pravý roh), LC/CC/RC (střední řada, CC = střed), "
+                     "LB/CB/RB (zadní hrana); zero_z = top (horní plocha) | bottom (spodní plocha); "
+                     "zero_touch = true, když se nula hledá dotykem boku frézy na hranu.",
          schema={"type": "object", "properties": {"tool": {"type": "string"}, "allowance": _num,
                                                   "spring_pass": {"type": "boolean"}, "tabs": {"type": "boolean"},
                                                   "tab_count": {"type": "integer"}, "tab_width": _num,
-                                                  "tab_height": _num, "overcut": _num}}),
+                                                  "tab_height": _num, "overcut": _num,
+                                                  "zero_xy": {"type": "string", "enum": ["LF", "CF", "RF", "LC", "CC",
+                                                                                         "RC", "LB", "CB", "RB"]},
+                                                  "zero_z": {"type": "string", "enum": ["top", "bottom"]},
+                                                  "zero_touch": {"type": "boolean"}}}),
     dict(name="validate", fn=validate_project, description="Zkontroluje vyrobitelnost projektu.",
          schema={"type": "object", "properties": {}}),
     dict(name="undo", fn=undo, description="Vrátí poslední změnu.", schema={"type": "object", "properties": {}}),

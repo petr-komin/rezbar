@@ -29,8 +29,10 @@ class MachineProfile:
         Axis("Y", 0.0, 400.0),
         Axis("Z", -120.0, 0.0),  # Z rozsah pod nulou stroje; doplnit přesně
     ])
-    # poloha nuly obrobku (G54) ve strojních souřadnicích – pro kontrolu rozsahu
-    work_offset: dict = field(default_factory=lambda: {"X": 0.0, "Y": 0.0, "Z": -20.0})
+    # poloha nuly obrobku (G54) ve strojních souřadnicích, např. {"X": 120, "Y": 50, "Z": -35}.
+    # None = neznámá: nula se nastavuje ručně podle upnutí, kontroluje se jen, že se program
+    # celým rozměrem vejde do zdvihu os.
+    work_offset: dict | None = None
     max_feed: float = 1000.0  # TVRDÝ limit, platí i pro přejezdy
     rapid_feed: float = 800.0  # přejezdy (G0 se nahrazují G1 s tímto posuvem)
     rapid_as_g1: bool = True

@@ -10,6 +10,41 @@ from ..model.commands import MoveFeature, SetCam, SetStock, UpdateParams
 from ..model.features import FEATURE_TYPES, ParamSpec
 
 
+def make_editor(spec: ParamSpec, value, on_commit, project=None, fid=None):
+    """Editor jedné hodnoty podle ParamSpec; `on_commit(name, value)` při potvrzení."""
+    if spec.kind == "float":
+        e = QDoubleSpinBox()
+        e.setDecimals(3)
+        e.setRange(spec.min if spec.min is not None else -1e6, spec.max if spec.max is not None else 1e6)
+        e.setSuffix(f" {spec.unit}" if spec.unit else "")
+        e.setValue(float(value))
+        e.setKeyboardTracking(False)
+        e.valueChanged.connect(lambda v: on_commit(spec.name, v))
+    elif spec.kind == "int":
+        e = QSpinBox()
+        e.setRange(int(spec.min if spec.min is not None else -10**6), int(spec.max if spec.max is not None else 10**6))
+        e.setSuffix(f" {spec.unit}" if spec.unit else "")
+        e.setValue(int(value))
+        e.setKeyboardTracking(False)
+        e.valueChanged.connect(lambda v: on_commit(spec.name, v))
+    elif spec.kind == "bool":
+        e = QCheckBox()
+        e.setChecked(bool(value))
+        e.toggled.connect(lambda v: on_commit(spec.name, v))
+    else:  # ref na jiné kolo
+        e = QComboBox()
+        e.addItem("—", None)
+        for f in project.features:
+            if f.type == "gear" and f.id != fid:
+                e.addItem(f"{f.id} ({f.params['teeth']} z.)", f.id)
+        i = e.findData(value)
+        e.setCurrentIndex(max(0, i))
+        e.currentIndexChanged.connect(lambda _i: on_commit(spec.name, e.currentData()))
+    if spec.help:
+        e.setToolTip(spec.help)
+    return e
+
+
 class Inspector(QScrollArea):
     """Volá `execute(command)`; na změnu modelu reaguje voláním `refresh`."""
 
@@ -50,37 +85,7 @@ class Inspector(QScrollArea):
         QTimer.singleShot(0, lambda: self.commandRequested.emit(cmd))
 
     def _editor(self, spec: ParamSpec, value, on_commit, project=None, fid=None):
-        if spec.kind == "float":
-            e = QDoubleSpinBox()
-            e.setDecimals(3)
-            e.setRange(spec.min if spec.min is not None else -1e6, spec.max if spec.max is not None else 1e6)
-            e.setSuffix(f" {spec.unit}" if spec.unit else "")
-            e.setValue(float(value))
-            e.setKeyboardTracking(False)
-            e.valueChanged.connect(lambda v: on_commit(spec.name, v))
-        elif spec.kind == "int":
-            e = QSpinBox()
-            e.setRange(int(spec.min if spec.min is not None else -10**6), int(spec.max if spec.max is not None else 10**6))
-            e.setSuffix(f" {spec.unit}" if spec.unit else "")
-            e.setValue(int(value))
-            e.setKeyboardTracking(False)
-            e.valueChanged.connect(lambda v: on_commit(spec.name, v))
-        elif spec.kind == "bool":
-            e = QCheckBox()
-            e.setChecked(bool(value))
-            e.toggled.connect(lambda v: on_commit(spec.name, v))
-        else:  # ref na jiné kolo
-            e = QComboBox()
-            e.addItem("—", None)
-            for f in project.features:
-                if f.type == "gear" and f.id != fid:
-                    e.addItem(f"{f.id} ({f.params['teeth']} z.)", f.id)
-            i = e.findData(value)
-            e.setCurrentIndex(max(0, i))
-            e.currentIndexChanged.connect(lambda _i: on_commit(spec.name, e.currentData()))
-        if spec.help:
-            e.setToolTip(spec.help)
-        return e
+        return make_editor(spec, value, on_commit, project, fid)
 
     def _build_feature(self, lay, project, f) -> None:
         ft = FEATURE_TYPES[f.type]
@@ -165,6 +170,25 @@ class Inspector(QScrollArea):
         lay.addWidget(box)
 
         cam = project.cam
+        zbox = QGroupBox("Nula obrobku (G54)")
+        zl = QVBoxLayout(zbox)
+        from ..cam.zero import WorkZero
+        from .zero_widget import ZeroWidget
+
+        try:
+            tool_d = self.cfg.tool(cam.tool).diameter
+        except KeyError:
+            tool_d = 0.0
+        zw = ZeroWidget(WorkZero(cam.zero_xy, cam.zero_z, cam.zero_touch), tool_d)
+
+        def zero_commit(z):
+            if not self._building:
+                self._emit(SetCam({"zero_xy": z.xy, "zero_z": z.z, "zero_touch": z.touch}))
+
+        zw.changed.connect(zero_commit)
+        zl.addWidget(zw)
+        lay.addWidget(zbox)
+
         cbox = QGroupBox("Obrábění")
         cform = QFormLayout(cbox)
 

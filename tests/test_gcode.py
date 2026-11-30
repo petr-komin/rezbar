@@ -74,8 +74,16 @@ def test_feed_cap_enforced():
 
 def test_out_of_travel_detected():
     cfg = MachineConfig()
+    cfg.machine.work_offset = {"X": 0.0, "Y": 0.0, "Z": -20.0}  # známá poloha G54 na stroji
     rep = check_gcode("G1 X900 Y10 Z0 F500\n", cfg)
     assert any("Osa X" in e for e in rep.errors)
+
+
+def test_unknown_work_offset_checks_span_only():
+    cfg = MachineConfig()  # poloha G54 neznámá – nula se nastavuje ručně
+    assert check_gcode("G1 X-300 Y-100 Z0 F500\nG1 X300 Y100\n", cfg).ok
+    rep = check_gcode("G1 X-500 Y0 Z0 F500\nG1 X500\n", cfg)
+    assert any("zdvih osy" in e for e in rep.errors)
 
 
 def test_tabs_raise_z_on_outline(project):

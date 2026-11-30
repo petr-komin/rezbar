@@ -88,3 +88,23 @@ def test_gear_pair_command_and_ratio():
     st.execute(UpdateParams(g1, {"teeth": 24}))
     x2, y2, _ = p.placement(p.get(g2), assembly=True)
     assert math.hypot(x2 - x1, y2 - y1) == pytest.approx(4 * 64 / 2)
+
+
+def test_machined_gear_has_tool_radius_fillet_at_root():
+    """Kulatá fréza Ø3 nevyrobí ostrý roh v patě – náhled musí ukázat zaoblení R1,5."""
+    from shapely.geometry import Polygon
+
+    from rezbar.geometry.shapes import gear_fillet_top, gear_local_path
+
+    design = Polygon(gear_local_path(4, 20, 20).sample(0.05))
+    machined = Polygon(gear_local_path(4, 20, 20, 1.5).sample(0.05))
+    ref = design.buffer(1.5, quad_segs=64).buffer(-1.5, quad_segs=64)
+    assert machined.is_valid
+    assert machined.area > design.area + 10  # v rozích zbyl materiál
+    assert machined.exterior.hausdorff_distance(ref.exterior) < 0.01
+    # zaoblení sahá nad patní kružnici, ale ne do záběru s hřebenem
+    d = GearDims(4, 20)
+    top = gear_fillet_top(4, 20, 20, 1.5)
+    assert d.root_radius + 1 < top < d.base_radius
+    # dráha frézy pro návrh i pro vyrobený tvar je stejná (uzavření je idempotentní vůči ekvidistantě)
+    assert design.buffer(1.5).symmetric_difference(machined.buffer(1.5)).area < 0.5

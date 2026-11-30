@@ -19,7 +19,9 @@ def _n(v: float) -> str:
     return "0" if s in ("-0", "") else s
 
 
-def to_gcode(tp: Toolpath, cfg: MachineConfig, title: str = "rezbar", material: str = "") -> str:
+def to_gcode(tp: Toolpath, cfg: MachineConfig, title: str = "rezbar", material: str = "",
+             notes: list[str] | None = None,
+             zero_note: str = "levý přední roh polotovaru, Z0 = horní plocha") -> str:
     m = cfg.machine
     t = tp.tool
     L: list[str] = ["%"]
@@ -28,7 +30,10 @@ def to_gcode(tp: Toolpath, cfg: MachineConfig, title: str = "rezbar", material: 
     L.append(f"(nástroj {t.id}: {t.name}, Ø{_n(t.diameter)} mm, břit {_n(t.flute_length)} mm)")
     if material:
         L.append(f"(materiál: {material})")
-    L.append("(nula obrobku G54: levý přední roh polotovaru, Z0 = horní plocha)")
+    for n in notes or []:
+        L.append(f"({n})")
+    L.append(f"(nula obrobku G54: {zero_note})")
+    L.append(f"(odhadovaná doba {format_time(estimate_time(tp, cfg))} – bez zrychlení stroje)")
     L.append(f"(max. posuv stroje {_n(m.max_feed)} mm/min – přejezdy jako G1)")
     for w in tp.warnings:
         L.append(f"(VAROVÁNÍ: {w})")
@@ -67,12 +72,40 @@ def to_gcode(tp: Toolpath, cfg: MachineConfig, title: str = "rezbar", material: 
             else:
                 L.append(linear(mv.x, mv.y, mv.z, mv.f, mv.kind == "rapid"))
             pos = (mv.x, mv.y, mv.z)
-    L.append(linear(pos[0], pos[1], max(pos[2], m.safe_z), m.rapid_feed, True))
+    L.append(linear(pos[0], pos[1], max(pos[2], tp.start[2]), m.rapid_feed, True))
     L.append("M5")
     L.append("M2")
     L.append("%")
     _ = names
     return "\n".join(L) + "\n"
+
+
+def estimate_time(tp: Toolpath, cfg: MachineConfig) -> float:
+    """Odhad doby v sekundách: prodleva vřetena + dráhy / posuv (bez zrychlení stroje)."""
+    from ..geometry.geom2d import Arc
+
+    t = cfg.machine.spindle_dwell
+    pos = tp.start
+    for mv in tp.all_moves():
+        if mv.kind == "arc":
+            a = Arc((pos[0], pos[1]), (mv.x, mv.y), (mv.cx, mv.cy), mv.cw)
+            ln = math.hypot(a.length, mv.z - pos[2])
+        else:
+            ln = math.dist(pos, (mv.x, mv.y, mv.z))
+        f = min(mv.f or cfg.machine.rapid_feed, cfg.machine.max_feed)
+        t += ln / f * 60
+        pos = (mv.x, mv.y, mv.z)
+    return t
+
+
+def format_time(s: float) -> str:
+    s = round(s)
+    h, m, sec = s // 3600, (s % 3600) // 60, s % 60
+    if h:
+        return f"{h} h {m} min"
+    if m:
+        return f"{m} min {sec} s"
+    return f"{sec} s"
 
 
 # ------------------------------------------------------------------ kontrola
@@ -89,7 +122,7 @@ class GcodeReport:
 _WORD = re.compile(r"([A-Z])\s*(-?\d+(?:\.\d*)?)")
 
 
-def check_gcode(text: str, cfg: MachineConfig) -> GcodeReport:
+def check_gcode(text: str, cfg: MachineConfig, check_axes: bool = True) -> GcodeReport:
     """Vlastní kontrola: posuvy pod limitem, konzistentní oblouky, meze os."""
     m = cfg.machine
     rep = GcodeReport(ok=True)
@@ -142,7 +175,18 @@ def check_gcode(text: str, cfg: MachineConfig) -> GcodeReport:
             ext[a][1] = max(ext[a][1], new[a])
         pos = new
     rep.extents = {a: (round(v[0], 3), round(v[1], 3)) for a, v in ext.items() if v[0] != math.inf}
-    for axis in m.axes:
+    if check_axes and m.work_offset is None:
+        for axis in m.axes:
+            if axis.name not in rep.extents:
+                continue
+            lo, hi = rep.extents[axis.name]
+            if hi - lo > axis.max - axis.min + 1e-6:
+                rep.errors.append(f"Osa {axis.name}: program je dlouhý {hi - lo:g} mm, zdvih osy je jen "
+                                  f"{axis.max - axis.min:g} mm.")
+        rep.warnings.append("Poloha G54 na stroji není zadaná – zkontrolováno jen, že se program vejde do zdvihu "
+                            "os. Při upnutí ověřte, že dráhy nevyjedou mimo stroj.")
+        check_axes = False
+    for axis in (m.axes if check_axes else []):
         if axis.name not in rep.extents:
             continue
         off = m.work_offset.get(axis.name, 0.0)
@@ -174,10 +218,28 @@ def run_rs274(text: str) -> str:
         return "rs274: OK"
 
 
+def project_zero(project, cfg: MachineConfig) -> tuple[float, float, float]:
+    """Poloha nuly G54 v souřadnicích návrhu (polotovar leží od 0,0 a Z0 = horní plocha)."""
+    from .zero import WorkZero, zero_point
+
+    s, c = project.stock, project.cam
+    try:
+        r = cfg.tool(c.tool).radius
+    except KeyError:
+        r = 0.0
+    return zero_point((0.0, s.width, 0.0, s.height, -s.thickness, 0.0), WorkZero(c.zero_xy, c.zero_z, c.zero_touch), r)
+
+
 def generate_gcode(project, cfg: MachineConfig | None = None) -> tuple[str, Toolpath, GcodeReport]:
+    """Vrací (G-code, dráhy v souřadnicích návrhu pro náhled, kontrola)."""
+    from .zero import WorkZero, describe, shift_toolpath
+
     cfg = cfg or load_config()
     tp = generate_toolpath(project, cfg)
     mat = cfg.material(project.stock.material)
-    text = to_gcode(tp, cfg, project.name, f"{mat.name}, tl. {project.stock.thickness:g} mm")
+    c = project.cam
+    zero = WorkZero(c.zero_xy, c.zero_z, c.zero_touch)
+    text = to_gcode(shift_toolpath(tp, project_zero(project, cfg)), cfg, project.name,
+                    f"{mat.name}, tl. {project.stock.thickness:g} mm", zero_note=describe(zero, tp.tool.diameter))
     rep = check_gcode(text, cfg)
     return text, tp, rep

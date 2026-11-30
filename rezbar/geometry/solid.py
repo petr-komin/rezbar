@@ -73,7 +73,7 @@ def build_scene(project, assembly: bool = False, tool_diameter: float = 3.0, wit
     from .geom2d import circle_path
 
     T = project.stock.thickness
-    geoms = project_geometry(project, assembly)
+    geoms = project_geometry(project, assembly, tool_diameter / 2)
     cutters = []
     for g in geoms:
         if g.kind != "part":
