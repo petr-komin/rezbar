@@ -113,3 +113,20 @@ def test_small_gear_module_error():
     issues = validate(st.project, MachineConfig())
     assert has_errors(issues)
     assert any("Mezera" in i.message for i in issues)
+
+
+def test_comments_have_no_nested_parentheses():
+    from rezbar.cam.machine import MachineConfig
+    from rezbar.cam.zero import WorkZero
+    from rezbar.joints import zubok
+
+    cfg = MachineConfig()
+    ta, tb, _ = zubok.gcode({}, cfg, "x", WorkZero("LF", "top", True))
+    for text in (ta, tb):
+        assert check_gcode(text, cfg, check_axes=False).errors == []
+        for line in text.splitlines():
+            if "(" in line:
+                c = line[line.index("("):]
+                assert c.count("(") == 1, line
+    bad = check_gcode("(a (b) c)\nG1 X1 F100\n", cfg, check_axes=False)
+    assert any("vnořená" in e for e in bad.errors)

@@ -19,6 +19,14 @@ def _n(v: float) -> str:
     return "0" if s in ("-0", "") else s
 
 
+def _safe_comment(line: str) -> str:
+    """LinuxCNC nepovolí vnořené závorky v komentáři – vnitřní ( ) se nahradí [ ]."""
+    if line.startswith("(") and line.endswith(")"):
+        inner = line[1:-1].replace("(", "[").replace(")", "]").replace("\n", " ")
+        return f"({inner})"
+    return line
+
+
 def to_gcode(tp: Toolpath, cfg: MachineConfig, title: str = "rezbar", material: str = "",
              notes: list[str] | None = None,
              zero_note: str = "levý přední roh polotovaru, Z0 = horní plocha") -> str:
@@ -77,7 +85,7 @@ def to_gcode(tp: Toolpath, cfg: MachineConfig, title: str = "rezbar", material: 
     L.append("M2")
     L.append("%")
     _ = names
-    return "\n".join(L) + "\n"
+    return "\n".join(_safe_comment(x) for x in L) + "\n"
 
 
 def estimate_time(tp: Toolpath, cfg: MachineConfig) -> float:
@@ -130,6 +138,15 @@ def check_gcode(text: str, cfg: MachineConfig, check_axes: bool = True) -> Gcode
     ext = {a: [math.inf, -math.inf] for a in pos}
     feed = None
     for ln, raw in enumerate(text.splitlines(), 1):
+        depth = 0
+        for ch in raw:
+            if ch == "(":
+                depth += 1
+                if depth > 1:
+                    rep.errors.append(f"ř. {ln}: vnořená závorka v komentáři – LinuxCNC soubor neotevře")
+                    break
+            elif ch == ")":
+                depth = max(0, depth - 1)
         line = re.sub(r"\(.*?\)", "", raw).strip().upper()
         if not line or line == "%":
             continue
