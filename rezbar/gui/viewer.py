@@ -20,6 +20,8 @@ AXIS_COLORS = ("#ff5050", "#50e050", "#5a8cff")
 
 
 def _polydata(shape) -> pv.PolyData:
+    if isinstance(shape, pv.DataSet):  # hotová síť (např. povrch reliéfu)
+        return shape
     verts, tris = tessellate(shape, 0.05)
     if not tris:
         return pv.PolyData()
@@ -133,7 +135,7 @@ class Viewer3D(QWidget):
             mesh = _polydata(shape)
             if mesh.n_points:
                 self.plotter.add_mesh(mesh, color=color, opacity=opacity, pickable=False, name=f"job_{i}",
-                                      specular=0.2)
+                                      specular=0.2, smooth_shading=isinstance(shape, pv.DataSet))
                 bs.append(mesh.bounds)
         if toolpath_lines:
             self._add_toolpaths(toolpath_lines)
@@ -150,6 +152,23 @@ class Viewer3D(QWidget):
             self._first = False
         else:
             self.plotter.camera_position = cam
+        self.plotter.render()
+
+    def set_side_light(self, on: bool, azimuth: float = 135.0, elevation: float = 20.0) -> None:
+        """Nízké boční světlo – zvýrazní plastičnost reliéfu (jako šikmé světlo na dřevě)."""
+        self.plotter.remove_all_lights()
+        if not on:
+            self.plotter.enable_lightkit()
+            self.plotter.render()
+            return
+        f = self._focus if getattr(self, "_focus", None) else (0, 100, 0, 100, -10, 0)
+        c = np.array([(f[0] + f[1]) / 2, (f[2] + f[3]) / 2, f[5]])
+        size = max(f[1] - f[0], f[3] - f[2], 50.0)
+        a, e = np.radians(azimuth), np.radians(elevation)
+        pos = c + size * 3 * np.array([np.cos(a) * np.cos(e), np.sin(a) * np.cos(e), np.sin(e)])
+        self.plotter.add_light(pv.Light(position=tuple(pos), focal_point=tuple(c), light_type="scene light",
+                                        intensity=1.0))
+        self.plotter.add_light(pv.Light(light_type="headlight", intensity=0.25))
         self.plotter.render()
 
     # -------------------------------------------------------------- nula, stroj, kóty

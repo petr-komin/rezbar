@@ -173,6 +173,8 @@ class MainWindow(QMainWindow):
         tb.addSeparator()
         self._act(tb, "Spoje a kruhy", self.open_joints,
                   tip="Samostatné programy: prstový spoj (zubok), válec, díra – s vlastní nulou na obrobku")
+        self._act(tb, "Reliéf z fotky", self.open_relief,
+                  tip="Fotka → AI mapa hloubky → reliéf, hrubování válcovou a dokončení kulovou frézou")
 
     def open_joints(self):
         from .joints_dialog import JointsDialog
@@ -188,6 +190,21 @@ class MainWindow(QMainWindow):
         self._joints = JointsDialog(self.cfg, self)
         self._joints.setAttribute(Qt.WA_DeleteOnClose)
         self._joints.show()
+
+    def open_relief(self):
+        from .relief_dialog import ReliefDialog
+
+        dlg = getattr(self, "_relief", None)
+        try:
+            if dlg is not None and dlg.isVisible():
+                dlg.raise_()
+                dlg.activateWindow()
+                return
+        except RuntimeError:
+            pass
+        self._relief = ReliefDialog(self.cfg, self)
+        self._relief.setAttribute(Qt.WA_DeleteOnClose)
+        self._relief.show()
 
     # -------------------------------------------------------------- model ↔ GUI
     def execute(self, cmd):

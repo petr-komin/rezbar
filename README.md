@@ -209,6 +209,61 @@ Při nule v rohu nebo na hraně se zadá vzdálenost středu od těch hran, a kd
 nula hledá dotykem frézy, program přičte poloměr frézy. Parametry se pamatují
 v `~/.config/rezbar/joints.json`.
 
+## Reliéf z fotky
+
+Tlačítko **Reliéf z fotky** otevře samostatné okno. Postup v něm jde shora dolů:
+
+1. **Fotka** – JPG/PNG/WebP, stačí ji přetáhnout do okna (z Dolphinu, prohlížeče…)
+   nebo vložit ze schránky Ctrl+V; volitelný ořez na motiv. Může to být i hotová mapa hloubky
+   (šedotónový obrázek, světlé = vysoko) – pak model „Bez AI“.
+2. **Pozadí a hloubka** – odstranění pozadí (IS-Net / BiRefNet přes rembg, průhlednost
+   z PNG, elipsa, nebo nic) a odhad hloubky lokálním modelem. Pomalé kroky běží ve
+   vlákně a výsledek se uloží do `~/.cache/rezbar/relief`, podruhé je hned.
+3. **Tvar reliéfu** – výška v mm, zploštění velkého tvaru proti detailu (basreliéf),
+   zvýraznění detailu, gama, vyhlazení, náběh k okraji do roviny pozadí.
+4. **Polotovar a umístění** – rozměry, šířka reliéfu, střed, natočení, okraj, tvar
+   oblasti (obdélník / elipsa), rozlišení mřížky.
+5. **Frézy a dráhy** – hrubování válcovou frézou po vrstvách s přídavkem, dokončení
+   kulovou frézou v řádcích (volitelně i křížem). Souhrn ukáže doby a výšku hřebínku.
+6. **Nula** – volba jako jinde; XY se nastaví jednou první frézou, po výměně frézy
+   se znovu dotkne jen Z na neobrobené horní ploše.
+
+Vzniknou dva programy `*_1_hrubovani.ngc` a `*_2_dokonceni.ngc`. Náhled ukazuje
+požadovaný povrch nebo simulaci po frézování a umí nízké boční světlo s volbou směru.
+
+Dráhy stojí na „dráze hrotu“ (drop cutter): pro každý bod mřížky nejnižší výška hrotu,
+při které tvar frézy nikde nezasáhne pod povrch. Kulová fréza proto nepodřezává svahy,
+strmé úseky jedou jako schod a hrubování nechá přídavek i na bocích (ověřeno testy).
+
+**Modely hloubky** (vyměnitelné, `rezbar/relief/depth.py`; vzdálená služba se doplní
+dalším backendem se stejným rozhraním):
+
+| model | čas na CPU | stažení | licence |
+|---|---|---|---|
+| Depth Anything V2 Large (výchozí) | 1–2 min | 1,3 GB | CC BY-NC 4.0 (nekomerční) |
+| Marigold v1.1 (5 odhadů × 4 kroky) | ~6 min | 2,6 GB | OpenRAIL++ |
+| Depth Anything V2 Base | ~10 s | 0,4 GB | CC BY-NC 4.0 |
+| Depth Anything V2 Small | ~5 s | 0,1 GB | Apache 2.0 |
+| Bez AI (jas = výška) | hned | – | – |
+
+Instalace AI části (jen CPU, bez obřích CUDA balíčků):
+
+```bash
+.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -e '.[ai]'
+```
+
+Modely se stahují při prvním použití (všechny dohromady asi 5 GB; odstranění pozadí
+IS-Net ~1 min, BiRefNet ~7 min na CPU). Kam, určuje
+`~/.config/rezbar/paths.json` (nebo proměnná `REZBAR_MODELS`), třeba na větší disk:
+
+```json
+{"models": "/srv/home/uzivatel/ai-modely"}
+```
+
+Bez nastavení jdou do `~/.cache/huggingface` a `~/.u2net`. Stačí běžný procesor
+a 8 GB RAM; GPU není potřeba.
+
 ## Validátor
 
 Validátor hlídá:
@@ -233,19 +288,16 @@ Validátor hlídá:
 - validátor;
 - 2.5D CAM (obrys s kompenzací, kapsa, vrtání, můstky, najetí po oblouku, dokončení, jiskrový průchod) a G-code;
 - export STEP / STL / DXF;
-- chat s AI přes Agent SDK.
+- chat s AI přes Agent SDK;
+- spoje a kruhy (zubok), reliéf z fotky s lokálními modely hloubky.
 
 **Další kroky:**
 
 - vačka zadaná popisem pohybu, klika, čep, rámeček automatu, gravírování textu;
 - ornamenty: procedurální generátor (L-systémy, zlatý úhel, seed, „jiná varianta“), V-carving;
-- reliéf z fotky: segmentace, odhad hloubky (Depth Anything), heightmapa, hrubování + kulová fréza;
+- reliéf z fotky: ruční doladění masky štětcem, zvýraznění vybraných míst (oči);
 - oboustranné obrábění podle kolíků, simulace úběru materiálu, více nástrojů v jednom programu;
 - odeslání do stroje přes Python modul `linuxcnc`.
-
-Pro lokální AI modely (reliéf z fotky) budou platit tyto požadavky: běh na CPU
-(pomaleji) i GPU (CUDA), model se stáhne při prvním použití (stovky MB).
-Konkrétní hardwarové nároky se doplní s implementací.
 
 Ornamenty a reliéfy budou vznikat jako 2D/heightmap data nezávislá na tvaru
 polotovaru, aby je šlo později obtočit kolem válce (4. osa).

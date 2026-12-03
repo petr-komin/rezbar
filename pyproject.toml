@@ -18,10 +18,14 @@ dependencies = [
     "numpy>=1.26",
     "claude-agent-sdk>=0.1",
     "PyYAML>=6",
+    "scipy>=1.11",
+    "pillow>=10",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# reliéf z fotky – lokální AI modely (PyTorch doporučeno nejdřív z indexu pro CPU, viz README)
+ai = ["torch>=2.4", "transformers>=4.45", "diffusers>=0.32", "accelerate>=0.34", "rembg[cpu]>=2.0.60"]
 
 [project.scripts]
 rezbar = "rezbar.__main__:main"
