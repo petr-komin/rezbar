@@ -37,10 +37,10 @@ def test_gcode_structure_and_limits(project):
     first_cut = next(i for i, l in enumerate(lines) if re.match(r"G[123] .*Z-", l))
     assert first_cut > i_m3 + 1
     assert lines[-3:] == ["M5", "M2", "%"]
-    # žádné G0 a žádný posuv nad 1000
+    # žádné G0 a žádný posuv nad limitem 900
     assert not re.search(r"^G0\b", body, re.M)
     feeds = [float(f) for f in re.findall(r"F(\d+(?:\.\d+)?)", body)]
-    assert feeds and max(feeds) <= 1000
+    assert feeds and max(feeds) <= 900
     # kružnice jako G2/G3
     assert re.search(r"^G[23] ", body, re.M)
 
@@ -64,7 +64,7 @@ def test_feed_cap_enforced():
     cfg = MachineConfig()
     cfg.materials["soft"].feed = 5000
     cfg.clamp()
-    assert cfg.materials["soft"].feed == 1000
+    assert cfg.materials["soft"].feed == 900
     bad = "%\nG21 G90\nG1 X10 Y0 Z0 F1500\nG0 X0\n%\n"
     rep = check_gcode(bad, cfg)
     assert not rep.ok

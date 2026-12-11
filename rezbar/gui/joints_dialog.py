@@ -14,7 +14,7 @@ from pathlib import Path
 import cadquery as cq
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-                               QPushButton, QRadioButton, QSplitter, QTabWidget, QVBoxLayout, QWidget)
+                               QPushButton, QRadioButton, QScrollArea, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from ..cam.gcode import check_gcode, estimate_time, format_time
 from ..cam.machine import MachineConfig
@@ -29,6 +29,7 @@ STATE_PATH = Path.home() / ".config" / "rezbar" / "joints.json"
 
 KINDS = [
     ("zubok", "Prstový spoj", zubok.PARAMS, "prstovy_spoj"),
+    ("zubok_t", "Prstový spoj – trochoida", zubok.PARAMS_T, "prstovy_spoj"),
     ("valec", "Válec", kruh.PARAMS["valec"], "valec"),
     ("dira", "Díra", kruh.PARAMS["dira"], "dira"),
 ]
@@ -36,11 +37,16 @@ KINDS = [
 HELP = {
     "zubok": "Prkno stojí čelem nahoru, X podél šířky, Y přes tloušťku, Z0 = čelo. Vznikají dva programy: "
              "prkno A a prkno B posunuté o jeden zub.",
+    "zubok_t": "Stejný spoj, hrubování celou délkou břitu: fréza jde na plnou hloubku mimo prkno a drážku "
+               "ukusuje smyčkami s malým bočním záběrem z obou ploch ke středu. Pak se dokončí stěny. "
+               "Opotřebí celý břit, ne jen špičku. Dva programy: prkno A a B.",
     "valec": "Kolem válce se vyfrézuje drážka široká jednu frézu, oběh G2 (sousledně). Z0 = povrch.",
     "dira": "Drážka široká jednu frézu, vnější stěna je hotová díra, špunt uprostřed je odpad. "
             "Oběh G3 (sousledně). Z0 = povrch.",
 }
-DEFAULT_ZERO = {"zubok": zubok.DEFAULT_ZERO, "valec": WorkZero("CC"), "dira": WorkZero("CC")}
+ZUBOK = ("zubok", "zubok_t")
+METODA = {"zubok": None, "zubok_t": "trochoida"}
+DEFAULT_ZERO = {"zubok": zubok.DEFAULT_ZERO, "zubok_t": zubok.DEFAULT_ZERO, "valec": WorkZero("CC"), "dira": WorkZero("CC")}
 
 
 def safe_filename(name: str) -> str:
@@ -74,15 +80,19 @@ def _cyl(r, z0, z1) -> cq.Shape:
     return cq.Solid.makeCylinder(r, z1 - z0, cq.Vector(0, 0, z0))
 
 
-def zubok_shapes(res: zubok.ZubokResult, board: str) -> list:
+def zubok_shapes(res: zubok.ZubokResult, board: str, prken: int = 1) -> list:
     x0, x1, y0, y1, zh, _ = res.board
     h = -zh
-    base = _box(x0, x1, y0, y1, -h - max(h, 10.0), 0.0)
-    for s0, s1 in (res.slots_a if board == "a" else res.slots_b):
-        a, b = max(s0, x0 - 1), min(s1, x1 + 1)
-        if b > a:
-            base = base.cut(_box(a, b, y0 - 1, y1 + 1, -h, 1.0))
-    return [(base, WOOD, 1.0)]
+    t = (y1 - y0) / max(prken, 1)
+    out = []
+    for k in range(max(prken, 1)):  # prkénka přitisknutá k sobě, každé zvlášť
+        base = _box(x0, x1, y0 + k * t, y0 + (k + 1) * t, -h - max(h, 10.0), 0.0)
+        for s0, s1 in (res.slots_a if board == "a" else res.slots_b):
+            a, b = max(s0, x0 - 1), min(s1, x1 + 1)
+            if b > a:
+                base = base.cut(_box(a, b, y0 - 1, y1 + 1, -h, 1.0))
+        out.append((base, WOOD, 1.0))
+    return out
 
 
 def kruh_shapes(kind: str, res: kruh.KruhResult, d: float, zero: WorkZero = WorkZero("CC"),
@@ -126,7 +136,7 @@ class _Tab(QWidget):
             e = make_editor(p, self.values[p.name], self._set)
             self.editors[p.name] = e
             form.addRow(p.label, e)
-        if kind != "zubok":
+        if kind not in ZUBOK:
             for p in kruh.POSITION:
                 self.values[p.name] = p.coerce(st.get(p.name, p.default))
                 e = make_editor(p, self.values[p.name], self._set)
@@ -146,7 +156,7 @@ class _Tab(QWidget):
         self.zero_w.changed.connect(lambda _z: self._changed())
         zl.addWidget(self.zero_w)
         lay.addWidget(zbox)
-        if kind == "zubok":
+        if kind in ZUBOK:
             row = QHBoxLayout()
             row.addWidget(QLabel("Náhled:"))
             self.board_group = QButtonGroup(self)
@@ -163,7 +173,7 @@ class _Tab(QWidget):
         self.info.setTextFormat(Qt.RichText)
         lay.addWidget(self.info)
         row = QHBoxLayout()
-        if kind == "zubok":
+        if kind in ZUBOK:
             yml = QPushButton("Načíst .yml…")
             yml.setToolTip("Parametry ze souboru zubok-online")
             yml.clicked.connect(self.load_yml)
@@ -175,14 +185,15 @@ class _Tab(QWidget):
         row.addWidget(save)
         lay.addLayout(row)
         lay.addStretch(1)
-        if kind != "zubok":
+        self._enable_strategy()
+        if kind not in ZUBOK:
             z = self.zero_w.value()
             self.editors["stred_x"].setEnabled(z.xy[0] != "C")
             self.editors["stred_y"].setEnabled(z.xy[1] != "C")
 
     @property
     def board(self) -> str:
-        return "b" if self.kind == "zubok" and self.board_group.checkedId() == 1 else "a"
+        return "b" if self.kind in ZUBOK and self.board_group.checkedId() == 1 else "a"
 
     def _set(self, name, value):
         self.values[name] = value
@@ -190,8 +201,18 @@ class _Tab(QWidget):
             self.zero_w.set_tool_diameter(value)
         self._changed()
 
-    def _changed(self):
+    def _enable_strategy(self):
         if self.kind != "zubok":
+            return
+        nova = bool(self.values.get("nova_draha"))
+        for k in zubok.NEW_ONLY:
+            self.editors[k].setEnabled(nova)
+        self.editors["hloubka_zubu"].setEnabled(not nova)
+        self.editors["posuv"].setEnabled(not nova)
+
+    def _changed(self):
+        self._enable_strategy()
+        if self.kind not in ZUBOK:
             off_center = self.zero_w.value().xy != "CC"
             z = self.zero_w.value()
             self.editors["stred_x"].setEnabled(off_center and z.xy[0] != "C")
@@ -208,8 +229,8 @@ class _Tab(QWidget):
         return (self.values.get("stred_x", 0.0), self.values.get("stred_y", 0.0))
 
     def check(self):
-        if self.kind == "zubok":
-            return zubok.check(self.values, self.dlg.cfg)
+        if self.kind in ZUBOK:
+            return zubok.check(self.values, self.dlg.cfg, METODA[self.kind])
         errors, warnings = kruh.check(self.kind, self.values, self.dlg.cfg)
         z = self.zero_w.value()
         p = kruh.coerce(self.kind, self.values)
@@ -225,14 +246,35 @@ class _Tab(QWidget):
         cfg = self.dlg.cfg
         nazev = self.name.text() or self.kind
         zero = self.zero_w.value()
-        if self.kind == "zubok":
-            ta, tb, res = zubok.gcode(self.values, cfg, nazev, zero)
+        if self.kind in ZUBOK:
+            ta, tb, res = zubok.gcode(self.values, cfg, nazev, zero, METODA[self.kind])
             tp = res.a if self.board == "a" else res.b
             zp = zubok.zero_offset(res, zero)
             summary = [f"Šířka zubu <b>{res.sirka_zubku:.3f} mm</b>",
                        f"Odhad doby: prkno A {format_time(estimate_time(res.a, cfg))}, "
                        f"prkno B {format_time(estimate_time(res.b, cfg))}"]
-            return {"_a": ta, "_b": tb}, tp, zubok_shapes(res, self.board), summary, zp
+            p = zubok.coerce(self.values)
+            if self.kind == "zubok_t":
+                p["nova_draha"] = True
+            if p["nova_draha"]:
+                ty, hz = zubok.geometry(p)
+                summary.insert(1, f"Hloubka zubu {hz:g} mm, drážka přes {p['prken']} × {p['tloustka_prkna']:g} = "
+                                  f"{ty:g} mm, šířka řezu {zubok.cut_diameter(p):g} mm")
+            if p["nova_draha"]:
+                metoda = METODA[self.kind] or "pasy"
+                c = zubok.cutting_data(self.values, cfg, metoda)
+                txt = (f"Hrubování: tříska <b>{c.hex:.3f} mm</b> (posuv na břit {c.fz:.3f} mm při "
+                       f"{c.rpm:.0f} ot/min), záběr až {c.angle:.0f}°, hloubka {c.ap:g} mm")
+                if c.advance is not None:
+                    txt += f", postup smyčkami {c.advance:.0f} mm/min"
+                txt += (f"<br>Odhad: síla {c.force:.1f} N, průhyb špičky {c.deflection * 1000:.0f} µm, "
+                        f"výkon v řezu {c.power:.0f} W")
+                summary.insert(2, txt)
+                self.cut_warnings = c.warnings
+            else:
+                self.cut_warnings = []
+            prken = p["prken"] if p["nova_draha"] else 1
+            return {"_a": ta, "_b": tb}, tp, zubok_shapes(res, self.board, prken), summary, zp
         text, res = kruh.gcode(self.kind, self.values, cfg, nazev, zero, self.center)
         zp = kruh.zero_offset(zero, *self.center, self.values["freza"] / 2)
         summary = [f"Dráha středu frézy R{res.rc:g} mm",
@@ -250,13 +292,21 @@ class _Tab(QWidget):
             return
         if "nazev" in data:
             self.name.setText(data.pop("nazev"))
+        zero = data.pop("_zero", None)
+        data.pop("_metoda", None)
+        specs = {p.name: p for p in self.params}
         for k, v in data.items():
-            spec = next(p for p in self.params if p.name == k)
+            spec = specs.get(k)
+            if spec is None:  # parametr jiné metody (např. krok vnoření u trochoidy)
+                continue
             self.values[k] = spec.coerce(v)
             e = self.editors[k]
             e.blockSignals(True)
             e.setValue(self.values[k])
             e.blockSignals(False)
+        self.zero_w.set_tool_diameter(self.values["freza"])
+        if zero is not None:
+            self.zero_w.set_value(zero)
         self._changed()
 
     def save(self):
@@ -284,6 +334,14 @@ class _Tab(QWidget):
             out = p.with_name(f"{stem}{suffix}.ngc")
             out.write_text(text, encoding="utf-8")
             written.append(out.name)
+        if self.kind in ZUBOK and written:
+            yml = p.with_name(f"{stem}.yml")
+            try:
+                metoda = METODA[self.kind] or ("pasy" if self.values.get("nova_draha") else "zubok")
+                zubok.save_yml(yml, self.values, self.name.text(), self.zero_w.value(), metoda)
+                written.append(f"{yml.name}  (parametry – „Načíst .yml…“ je obnoví)")
+            except OSError as e:
+                problems.append(f"Parametry .yml se nepodařilo uložit: {e}")
         self.dlg.last_dir = str(p.parent)
         self.dlg.remember()
         if problems:
@@ -308,7 +366,11 @@ class JointsDialog(QWidget):
         self.tabs.setMinimumWidth(360)
         self.pages = [_Tab(self, k, label, params, name, state) for k, label, params, name in KINDS]
         for page, (_k, label, _p, _n) in zip(self.pages, KINDS):
-            self.tabs.addTab(page, label)
+            sc = QScrollArea()  # dlouhé formuláře (prstový spoj) se posouvají
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QScrollArea.NoFrame)
+            sc.setWidget(page)
+            self.tabs.addTab(sc, label)
         idx = next((i for i, (k, *_r) in enumerate(KINDS) if k == state.get("_tab")), 0)
         self.tabs.setCurrentIndex(idx)
         self.tabs.currentChanged.connect(lambda _i: (self.remember(), self.refresh(reset_view=True)))
@@ -329,7 +391,7 @@ class JointsDialog(QWidget):
         _save_state(state)
 
     def refresh(self, reset_view: bool = False):
-        page: _Tab = self.tabs.currentWidget()
+        page: _Tab = self.pages[self.tabs.currentIndex()]
         errors, warnings = page.check()
         lines = []
         if errors:
@@ -343,6 +405,7 @@ class JointsDialog(QWidget):
             page.info.setText(f"<span style='color:#d33'>✖ {e}</span>")
             return
         lines += summary
+        warnings = warnings + getattr(page, "cut_warnings", [])
         lines += [f"<span style='color:#b08000'>⚠ {w}</span>" for w in warnings]
         page.info.setText("<br>".join(lines))
         self.viewer.show_job(shapes, toolpath_polylines(tp), reset_view=reset_view, zero=zp)

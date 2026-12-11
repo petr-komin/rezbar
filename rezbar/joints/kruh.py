@@ -38,7 +38,7 @@ _COMMON = [
     ParamSpec("hloubka_vnoreni", "Hloubka vnoření", "float", 8, 0.1, 200, "mm", "Do jaké hloubky fréza jede"),
     ParamSpec("freza", "Průměr frézy", "float", 4, 0.1, 100, "mm", "Průměr válcové frézy"),
     ParamSpec("krok_vnoreni", "Krok vnoření", "float", 0.5, 0.01, 50, "mm", "Hloubka záběru na jeden oběh"),
-    ParamSpec("posuv", "Rychlost posuvu", "float", 200, 1, 1000, "mm/min", "Posuv frézy; stroj má limit 1000"),
+    ParamSpec("posuv", "Rychlost posuvu", "float", 200, 1, 900, "mm/min", "Posuv frézy; stroj má limit 900"),
 ]
 
 PARAMS = {

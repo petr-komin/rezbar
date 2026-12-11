@@ -136,12 +136,12 @@ levý přední roh a horní plocha. Řeže se 0,3 mm pod spodní plochu polotova
 
 ### Limity stroje
 
-- **Max. posuv 1000 mm/min je tvrdý limit** (krokové motory nad ním ztrácejí kroky).
+- **Max. posuv 900 mm/min je tvrdý limit** (krokové motory nad ním ztrácejí kroky).
   Platí i pro přejezdy: aplikace **nepoužívá G0**, přejezdy píše jako `G1 F800`.
   Každý posuv se ořízne na limit. Kontrola G-code navíc odmítne jakékoli G0
   nebo F nad limitem.
 - Doporučení: v INI LinuxCNC nastavte i `MAX_VELOCITY` / `MAX_LINEAR_VELOCITY`
-  na 16,67 mm/s (= 1000 mm/min), aby limit hlídal i stroj (např. při ručním
+  na 15 mm/s (= 900 mm/min), aby limit hlídal i stroj (např. při ručním
   rychloposuvu).
 - Vřeteno nemá řízení otáček: jede vždy naplno, `S` v `M3` je jen informativní.
   Řezné podmínky proto pracují s posuvem a hloubkou záběru.
@@ -195,13 +195,34 @@ s polotovarem projektu:
 
 | Záložka | Co vznikne |
 |---|---|
-| Prstový spoj | box joint – dva programy `název_a.ngc` a `název_b.ngc` (prkno B posunuté o jeden zub). Prkno stojí čelem nahoru, X podél šířky, Y přes tloušťku, Z0 = čelo. Drvení: kladné = těsnější spoj. Umí načíst `.yml` ze zubok-online |
+| Prstový spoj | box joint – dva programy `název_a.ngc` a `název_b.ngc` (prkno B posunuté o jeden zub). Prkno stojí čelem nahoru, X podél šířky, Y přes tloušťku, Z0 = čelo. Drvení (na stěnu): kladné = těsnější spoj. Vedle G-code uloží `název.yml` s parametry; načte i `.yml` ze zubok-online |
 | Válec | kruhová drážka kolem válce, oběh G2 |
 | Díra | kruhová drážka uvnitř, vnější stěna je hotová díra, špunt je odpad, oběh G3 |
 
-Dráhy jsou bod po bodu stejné jako v zubok-online (hlídá to test
+Prstový spoj má tři metody. Dvě nové frézují několik stejných prkének
+přitisknutých k sobě (výchozí 2) a drážka jde v Y přes všechna. Hloubka zubu =
+tloušťka prkna + přesah (0,5 mm se po slepení zabrousí). Do hloubky se sjíždí
+vždy mimo materiál a místo průměru frézy jde zadat změřenou šířku zkušební
+drážky (zahrnuje házení kleštiny).
+
+- **hrubování pásy + dokončení** (záložka Prstový spoj, výchozí) – hrubování
+  pásy po vrstvách s přídavkem na stěnách;
+- **trochoida** (záložka Prstový spoj – trochoida) – hrubování celou délkou
+  břitu: fréza jde na plnou hloubku (nebo pár vrstev) a drážku ukusuje
+  smyčkami G3 s malým bočním záběrem. Opotřebí celý břit místo špičky a je
+  nejrychlejší. Potřebuje drážku aspoň zhruba 1,5× širší než fréza;
+- **zubok-online** – původní dráha (přepínač v první záložce).
+
+Vylamování hran bez obětního dřívka: hrubování jde z přední i zadní plochy ke
+středu a z plochy se vyjíždí jen vlastní vyfrézovanou stopou. Stěny se pak
+dokončí každá jedním tahem sousledně (při M3 uvnitř drážky proti směru hodin:
+pravá +Y, levá −Y). Tam, kde fréza z prkna vyjíždí, tlačí břit hranu zubu
+dovnitř do dřeva. Původní zubok-online jezdil stěny opačně (nesousledně) a na
+výjezdu hranu vytrhával ven.
+
+Původní dráhy jsou bod po bodu stejné jako v zubok-online (hlídá to test
 `tests/test_joints.py` proti výstupu původní JS verze). G-code ale vypisuje
-post-processor rezbaru: bez G0, posuv nejvýš 1000 mm/min, prodleva po M3.
+post-processor rezbaru: bez G0, posuv nejvýš 900 mm/min, prodleva po M3.
 
 Nula se volí stejnou mřížkou jako v projektu. Prstový spoj má výchozí nulu jako
 zubok: levý přední roh dotykem frézy. Válec a díra mají výchozí nulu ve středu.

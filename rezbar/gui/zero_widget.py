@@ -68,6 +68,16 @@ class ZeroWidget(QWidget):
     def value(self) -> WorkZero:
         return WorkZero(ANCHORS[self.group.checkedId()], self.zcombo.currentData(), self.touch.isChecked())
 
+    def set_value(self, zero: WorkZero) -> None:
+        for w in (self.group, self.zcombo, self.touch):
+            w.blockSignals(True)
+        self._btn[zero.xy].setChecked(True)
+        self.zcombo.setCurrentIndex(max(0, self.zcombo.findData(zero.z)))
+        self.touch.setChecked(zero.touch)
+        for w in (self.group, self.zcombo, self.touch):
+            w.blockSignals(False)
+        self._update_desc()
+
     def set_tool_diameter(self, d: float) -> None:
         self._tool_d = d
         self._update_desc()

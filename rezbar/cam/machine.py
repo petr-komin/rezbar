@@ -33,7 +33,7 @@ class MachineProfile:
     # None = neznámá: nula se nastavuje ručně podle upnutí, kontroluje se jen, že se program
     # celým rozměrem vejde do zdvihu os.
     work_offset: dict | None = None
-    max_feed: float = 1000.0  # TVRDÝ limit, platí i pro přejezdy
+    max_feed: float = 900.0  # TVRDÝ limit, platí i pro přejezdy
     rapid_feed: float = 800.0  # přejezdy (G0 se nahrazují G1 s tímto posuvem)
     rapid_as_g1: bool = True
     safe_z: float = 10.0  # bezpečná výška pro přejezdy nad obrobkem
