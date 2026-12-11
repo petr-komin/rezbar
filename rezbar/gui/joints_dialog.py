@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 
 import cadquery as cq
@@ -122,6 +123,7 @@ class _Tab(QWidget):
         self.dlg, self.kind, self.params = dlg, kind, params
         st = state.get(kind, {})
         self.values = {p.name: p.coerce(st.get(p.name, p.default)) for p in params}
+        self.target: Path | None = Path(st["_soubor"]) if st.get("_soubor") else None  # bez přípony a _a/_b
         lay = QVBoxLayout(self)
         intro = QLabel(HELP[kind])
         intro.setWordWrap(True)
@@ -179,11 +181,20 @@ class _Tab(QWidget):
             yml.clicked.connect(self.load_yml)
             row.addWidget(yml)
         row.addStretch(1)
-        save = QPushButton("Uložit G-code…")
-        save.setDefault(True)
-        save.clicked.connect(self.save)
-        row.addWidget(save)
+        self.update_btn = QPushButton("Aktualizovat")
+        self.update_btn.setDefault(True)
+        self.update_btn.clicked.connect(lambda: self.save(ask=False))
+        row.addWidget(self.update_btn)
+        save_as = QPushButton("Uložit jako…")
+        save_as.setToolTip("Uložit G-code (a u prstového spoje i .yml) pod novým názvem")
+        save_as.clicked.connect(lambda: self.save(ask=True))
+        row.addWidget(save_as)
         lay.addLayout(row)
+        self.saved = QLabel()
+        self.saved.setWordWrap(True)
+        self.saved.setStyleSheet("color: gray")
+        lay.addWidget(self.saved)
+        self._show_target()
         lay.addStretch(1)
         self._enable_strategy()
         if kind not in ZUBOK:
@@ -222,7 +233,24 @@ class _Tab(QWidget):
 
     def state(self) -> dict:
         z = self.zero_w.value()
-        return {"nazev": self.name.text(), **self.values, "_zero": {"xy": z.xy, "z": z.z, "touch": z.touch}}
+        return {"nazev": self.name.text(), **self.values, "_zero": {"xy": z.xy, "z": z.z, "touch": z.touch},
+                "_soubor": str(self.target) if self.target else None}
+
+    def _files(self, stem: Path) -> list[str]:
+        names = [f"{stem.name}_a.ngc", f"{stem.name}_b.ngc", f"{stem.name}.yml"] if self.kind in ZUBOK \
+            else [f"{stem.name}.ngc"]
+        return names
+
+    def _show_target(self, note: str = ""):
+        if self.target is None:
+            self.update_btn.setEnabled(False)
+            self.update_btn.setToolTip("Nejdřív uložte jako… – pak se bude přepisovat ten soubor")
+            self.saved.setText(note or "Zatím neuloženo.")
+            return
+        self.update_btn.setEnabled(True)
+        files = ", ".join(self._files(self.target))
+        self.update_btn.setToolTip(f"Přepsat bez ptaní: {files} v {self.target.parent}")
+        self.saved.setText(note or f"Aktualizovat přepíše: {files}<br>ve složce {self.target.parent}")
 
     @property
     def center(self):
@@ -292,6 +320,8 @@ class _Tab(QWidget):
             return
         if "nazev" in data:
             self.name.setText(data.pop("nazev"))
+        self.target = Path(fn).with_suffix("")
+        self._show_target()
         zero = data.pop("_zero", None)
         data.pop("_metoda", None)
         specs = {p.name: p for p in self.params}
@@ -302,25 +332,32 @@ class _Tab(QWidget):
             self.values[k] = spec.coerce(v)
             e = self.editors[k]
             e.blockSignals(True)
-            e.setValue(self.values[k])
+            if hasattr(e, "setChecked"):
+                e.setChecked(bool(self.values[k]))
+            else:
+                e.setValue(self.values[k])
             e.blockSignals(False)
         self.zero_w.set_tool_diameter(self.values["freza"])
         if zero is not None:
             self.zero_w.set_value(zero)
         self._changed()
 
-    def save(self):
+    def save(self, ask: bool = True):
+        """ask=False (Aktualizovat): přepíše naposledy uložené / načtené soubory bez dotazu."""
         errors, _ = self.check()
         if errors:
             QMessageBox.warning(self, "Nelze uložit", "\n".join(errors))
             return
         programs, *_ = self.build()
-        base = safe_filename(self.name.text())
-        start = str(Path(self.dlg.last_dir or Path.home()) / f"{base}.ngc")
-        fn, _ = QFileDialog.getSaveFileName(self, "Uložit G-code", start, "LinuxCNC (*.ngc)")
-        if not fn:
-            return
-        p = Path(fn)
+        if ask or self.target is None:
+            base = safe_filename(self.name.text())
+            start = str(Path(self.dlg.last_dir or Path.home()) / f"{base}.ngc")
+            fn, _ = QFileDialog.getSaveFileName(self, "Uložit G-code", start, "LinuxCNC (*.ngc)")
+            if not fn:
+                return
+            p = Path(fn)
+        else:
+            p = self.target.with_name(self.target.name + ".ngc")
         stem = p.stem
         for suffix in ("_a", "_b"):
             if len(programs) > 1 and stem.endswith(suffix):
@@ -343,11 +380,16 @@ class _Tab(QWidget):
             except OSError as e:
                 problems.append(f"Parametry .yml se nepodařilo uložit: {e}")
         self.dlg.last_dir = str(p.parent)
+        if written:
+            self.target = p.with_name(stem)
+            self._show_target(f"Uloženo {datetime.now():%H:%M:%S} do {p.parent}:<br>"
+                              + "<br>".join(w.split("  (")[0] for w in written))
         self.dlg.remember()
         if problems:
             QMessageBox.warning(self, "Kontrola G-code", "\n".join(problems[:20]))
-        if written:
-            QMessageBox.information(self, "Uloženo", f"Uloženo do {p.parent}:\n" + "\n".join(written))
+        elif written and ask:
+            QMessageBox.information(self, "Uloženo", f"Uloženo do {p.parent}:\n" + "\n".join(written)
+                                    + "\n\nPříště stačí „Aktualizovat“.")
 
 
 class JointsDialog(QWidget):
