@@ -2,18 +2,19 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QLabel, QLineEdit,
-                               QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QLabel, QLineEdit,
+                               QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from ..cam.machine import MachineConfig
 from ..model.commands import MoveFeature, SetCam, SetStock, UpdateParams
 from ..model.features import FEATURE_TYPES, ParamSpec
+from .spinbox import DoubleSpinBox, SpinBox
 
 
 def make_editor(spec: ParamSpec, value, on_commit, project=None, fid=None):
     """Editor jedné hodnoty podle ParamSpec; `on_commit(name, value)` při potvrzení."""
     if spec.kind == "float":
-        e = QDoubleSpinBox()
+        e = DoubleSpinBox()
         e.setDecimals(3)
         e.setRange(spec.min if spec.min is not None else -1e6, spec.max if spec.max is not None else 1e6)
         e.setSuffix(f" {spec.unit}" if spec.unit else "")
@@ -21,7 +22,7 @@ def make_editor(spec: ParamSpec, value, on_commit, project=None, fid=None):
         e.setKeyboardTracking(False)
         e.valueChanged.connect(lambda v: on_commit(spec.name, v))
     elif spec.kind == "int":
-        e = QSpinBox()
+        e = SpinBox()
         e.setRange(int(spec.min if spec.min is not None else -10**6), int(spec.max if spec.max is not None else 10**6))
         e.setSuffix(f" {spec.unit}" if spec.unit else "")
         e.setValue(int(value))

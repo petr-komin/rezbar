@@ -5,9 +5,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDockWidget, QDoubleSpinBox, QFileDialog,
+from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDockWidget, QFileDialog,
                                QFormLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-                               QSpinBox, QToolBar, QTreeWidget, QTreeWidgetItem)
+                               QToolBar, QTreeWidget, QTreeWidgetItem)
 from shapely.geometry import Point as SPoint
 from shapely.ops import unary_union
 
@@ -21,6 +21,7 @@ from ..model.features import FEATURE_TYPES
 from ..model.project import Project
 from ..validate.validator import has_errors, validate
 from .chat import ChatPanel, MainThreadRunner
+from .spinbox import DoubleSpinBox, SpinBox
 from .inspector import Inspector
 from .viewer import Viewer3D
 
@@ -48,12 +49,12 @@ class GearPairDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Soukolí")
         f = QFormLayout(self)
-        self.m = QDoubleSpinBox(); self.m.setRange(0.5, 20); self.m.setValue(4); self.m.setSuffix(" mm")
-        self.z1 = QSpinBox(); self.z1.setRange(6, 300); self.z1.setValue(20)
-        self.z2 = QSpinBox(); self.z2.setRange(6, 300); self.z2.setValue(40)
-        self.t = QDoubleSpinBox(); self.t.setRange(1, 100); self.t.setValue(12); self.t.setSuffix(" mm")
-        self.b1 = QDoubleSpinBox(); self.b1.setRange(0, 100); self.b1.setValue(8); self.b1.setSuffix(" mm")
-        self.b2 = QDoubleSpinBox(); self.b2.setRange(0, 100); self.b2.setValue(8); self.b2.setSuffix(" mm")
+        self.m = DoubleSpinBox(); self.m.setRange(0.5, 20); self.m.setValue(4); self.m.setSuffix(" mm")
+        self.z1 = SpinBox(); self.z1.setRange(6, 300); self.z1.setValue(20)
+        self.z2 = SpinBox(); self.z2.setRange(6, 300); self.z2.setValue(40)
+        self.t = DoubleSpinBox(); self.t.setRange(1, 100); self.t.setValue(12); self.t.setSuffix(" mm")
+        self.b1 = DoubleSpinBox(); self.b1.setRange(0, 100); self.b1.setValue(8); self.b1.setSuffix(" mm")
+        self.b2 = DoubleSpinBox(); self.b2.setRange(0, 100); self.b2.setValue(8); self.b2.setSuffix(" mm")
         self.info = QLabel()
         for lbl, w in (("Modul (společný)", self.m), ("Zuby kola 1", self.z1), ("Zuby kola 2", self.z2),
                        ("Tloušťka", self.t), ("Díra kola 1", self.b1), ("Díra kola 2", self.b2)):

@@ -15,7 +15,7 @@ import pyvista as pv
 from PIL import Image
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSlider,
                                QSplitter, QVBoxLayout, QWidget)
 
@@ -26,6 +26,7 @@ from ..cam.zero import WorkZero, describe, shift_toolpath, zero_point
 from ..relief import cam as rcam
 from ..relief import depth as rdepth
 from ..relief import heightmap as hm
+from .spinbox import DoubleSpinBox
 from .inspector import make_editor
 from .joints_dialog import safe_filename
 from .viewer import WOOD, Viewer3D
@@ -167,7 +168,7 @@ class ReliefDialog(QWidget):
         self.crop_e = []
         c0 = st.get("crop", [0, 0, 0, 0])
         for i, name in enumerate(("vlevo", "vpravo", "nahoře", "dole")):
-            e = QDoubleSpinBox()
+            e = DoubleSpinBox()
             e.setRange(0, 45)
             e.setDecimals(1)
             e.setValue(float(c0[i]) if i < len(c0) else 0.0)

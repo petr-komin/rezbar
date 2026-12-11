@@ -33,5 +33,8 @@ rezbar = "rezbar.__main__:main"
 [tool.setuptools.packages.find]
 include = ["rezbar*"]
 
+[tool.setuptools.package-data]
+"rezbar.gui" = ["icons/*.svg"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

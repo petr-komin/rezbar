@@ -34,7 +34,11 @@ Použitý model: `claude-opus-5-5` (konstanta `MODEL` v `rezbar/ai/agent.py`).
 ```bash
 .venv/bin/rezbar               # nebo: .venv/bin/python -m rezbar
 .venv/bin/rezbar projekt.json  # otevře uložený projekt
+.venv/bin/rezbar --install-desktop  # spouštěč s ikonou do menu (~/.local/share/applications)
 ```
+
+Okno má vlastní ikonu (`rezbar/gui/icons/rezbar.svg`). Spouštěč z `--install-desktop` panel spáruje
+s běžícím oknem, takže se ikona ukáže i u připnuté aplikace.
 
 Testy:
 
